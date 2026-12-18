@@ -28,7 +28,14 @@ def chunk_text(text, chunk_size=500, overlap=100):
     return chunks
 
 
-def chunk_pages(pages, chunk_size=500, overlap=100):
+
+def chunk_pages(
+    pages,
+    document_id,
+    source,
+    chunk_size=500,
+    overlap=100
+):
     all_chunks = []
     chunk_id = 1
 
@@ -42,6 +49,8 @@ def chunk_pages(pages, chunk_size=500, overlap=100):
         for content in page_chunks:
             all_chunks.append({
                 "chunk_id": chunk_id,
+                "document_id": document_id,
+                "source": source,
                 "page": page["page"],
                 "content": content
             })
@@ -51,11 +60,16 @@ def chunk_pages(pages, chunk_size=500, overlap=100):
     return all_chunks
 
 
+
 if __name__ == "__main__":
-    pages = extract_text("sample.pdf")
+    file_path = "sample.pdf"
+
+    pages = extract_text(file_path)
 
     chunks = chunk_pages(
         pages,
+        document_id="doc_001",
+        source=file_path,
         chunk_size=500,
         overlap=100
     )
@@ -64,5 +78,8 @@ if __name__ == "__main__":
 
     for chunk in chunks:
         print("\nChunk ID:", chunk["chunk_id"])
+        print("Document ID:", chunk["document_id"])
+        print("Source:", chunk["source"])
         print("Page:", chunk["page"])
         print("Content:", chunk["content"])
+
