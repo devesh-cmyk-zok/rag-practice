@@ -1,32 +1,71 @@
 
 import os
-
 from dotenv import load_dotenv
 from google import genai
 from google.genai import types
 
-# Load API key from .env
+import numpy as np
+
 load_dotenv()
 
-# Initialize Gemini client
-client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
+client = genai.Client(
+    api_key=os.getenv("GEMINI_API_KEY")
+)
 
-# Sample text
-text = "RAG retrieves relevant information before generating an answer."
+sentences = [
+    "How do I reset my password?",
+    "I forgot my login credentials.",
+    "The weather is beautiful today."
+]
 
-# Generate embedding
 response = client.models.embed_content(
     model="gemini-embedding-001",
-    contents=text,
+    contents=sentences,
     config=types.EmbedContentConfig(
         task_type="RETRIEVAL_DOCUMENT",
         output_dimensionality=768
     )
 )
 
-# Extract vector
-embedding = response.embeddings[0].values
+embeddings = response.embeddings
 
-print("Embedding generated successfully!")
-print("Dimensions:", len(embedding))
-print("First 10 values:", embedding[:10])
+for i, embedding in enumerate(embeddings):
+    print(f"\nSentence {i + 1}: {sentences[i]}")
+    print("Dimensions:", len(embedding.values))
+    print("First 5 values:", embedding.values[:5])
+
+# Finding similarity
+from sklearn.metrics.pairwise import cosine_similarity
+
+vectors = [embedding.values for embedding in embeddings]
+
+similarity_matrix = cosine_similarity(vectors)
+
+print("\nCosine Similarity Matrix:")
+
+for row in similarity_matrix:
+    print([round(score, 4) for score in row])
+
+dimensions = [len(embedding.values) for embedding in embeddings]
+
+print("\nEmbedding dimensions:", dimensions)
+print("All dimensions consistent:", len(set(dimensions)) == 1)
+
+first_response = client.models.embed_content(
+    model="gemini-embedding-001",
+    contents=sentences[0],
+    config=types.EmbedContentConfig(
+        task_type="RETRIEVAL_DOCUMENT",
+        output_dimensionality=768
+    )
+)
+
+first_embedding = embeddings[0].values
+second_embedding = first_response.embeddings[0].values
+
+similarity = cosine_similarity(
+    [first_embedding],
+    [second_embedding]
+)
+
+print("\nConsistency Score:", similarity[0][0])
