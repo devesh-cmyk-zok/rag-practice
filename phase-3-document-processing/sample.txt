@@ -1,0 +1,8 @@
+Retrieval Augmented Generation (RAG) combines
+information retrieval with language generation.
+
+Vector databases store numerical representations
+of text called embeddings.
+
+Semantic search finds information based on meaning
+rather than exact keyword matches.
