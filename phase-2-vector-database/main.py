@@ -6,56 +6,109 @@ from google.genai import types
 import psycopg
 from psycopg.types.json import Jsonb
 
-# Load environment variables
 load_dotenv()
 
-# Initialize Gemini
 client = genai.Client(
     api_key=os.getenv("GEMINI_API_KEY")
 )
 
-# Get database connection string
 DATABASE_URL = os.getenv("DATABASE_URL")
 
-# Text we want to store
-text = "RAG retrieves relevant information before generating an answer."
+# Our knowledge base
+documents = [
+    "RAG retrieves relevant information before generating an answer.",
+    "Vector databases store embeddings and support semantic similarity search.",
+    "Weather forecasts predict rainfall, temperature and atmospheric conditions."
+]
 
-# Generate embedding
-response = client.models.embed_content(
+# Store document embeddings
+with psycopg.connect(DATABASE_URL) as conn:
+    with conn.cursor() as cur:
+
+        # Remove previous copies of this experiment
+        cur.execute(
+            "DELETE FROM rag_documents WHERE metadata->>'source' = %s",
+            ("semantic-search-demo",)
+        )
+
+        for text in documents:
+
+            response = client.models.embed_content(
+                model="gemini-embedding-001",
+                contents=text,
+                config=types.EmbedContentConfig(
+                    task_type="RETRIEVAL_DOCUMENT",
+                    output_dimensionality=768
+                )
+            )
+
+            embedding = response.embeddings[0].values
+
+            embedding_string = "[" + ",".join(
+                str(value) for value in embedding
+            ) + "]"
+
+            cur.execute(
+                """
+                INSERT INTO rag_documents
+                (content, metadata, embedding)
+                VALUES (%s, %s, %s::vector)
+                """,
+                (
+                    text,
+                    Jsonb({"source": "semantic-search-demo"}),
+                    embedding_string
+                )
+            )
+
+    print("Documents stored successfully!")
+
+# New user query
+query = "How does RAG find useful information?"
+
+# Generate query embedding
+query_response = client.models.embed_content(
     model="gemini-embedding-001",
-    contents=text,
+    contents=query,
     config=types.EmbedContentConfig(
-        task_type="RETRIEVAL_DOCUMENT",
+        task_type="RETRIEVAL_QUERY",
         output_dimensionality=768
     )
 )
 
-embedding = response.embeddings[0].values
+query_embedding = query_response.embeddings[0].values
 
-# Convert embedding into pgvector-compatible text
-embedding_string = "[" + ",".join(
-    str(value) for value in embedding
+query_vector = "[" + ",".join(
+    str(value) for value in query_embedding
 ) + "]"
 
-# Store text, metadata and embedding
+# Search the vector database
 with psycopg.connect(DATABASE_URL) as conn:
     with conn.cursor() as cur:
+
         cur.execute(
             """
-            INSERT INTO rag_documents
-            (content, metadata, embedding)
-            VALUES (%s, %s, %s::vector)
+            SELECT
+                id,
+                content,
+                embedding <=> %s::vector AS distance
+            FROM rag_documents
+            WHERE metadata->>'source' = %s
+            ORDER BY embedding <=> %s::vector ASC
+            LIMIT 3
             """,
             (
-                text,
-                Jsonb({
-                    "source": "python",
-                    "category": "rag"
-                }),
-                embedding_string
+                query_vector,
+                "semantic-search-demo",
+                query_vector
             )
         )
 
-print("Document and embedding stored successfully!")
-print("Embedding dimensions:", len(embedding))
+        results = cur.fetchall()
 
+        print("\nUser query:", query)
+        print("\nMost relevant documents:")
+
+        for result in results:
+            print("\nContent:", result[1])
+            print("Cosine distance:", round(result[2], 4))
