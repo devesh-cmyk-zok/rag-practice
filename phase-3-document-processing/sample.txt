@@ -6,3 +6,5 @@ of text called embeddings.
 
 Semantic search finds information based on meaning
 rather than exact keyword matches.
+
+Hey im completing my roadmap.

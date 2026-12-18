@@ -1,5 +1,6 @@
 
 import os
+import hashlib
 from pathlib import Path
 
 import psycopg
@@ -25,6 +26,18 @@ if not GEMINI_API_KEY or not DATABASE_URL:
 client = genai.Client(api_key=GEMINI_API_KEY)
 
 
+def calculate_file_hash(file_path):
+    """Generate a SHA-256 fingerprint of a document."""
+
+    sha256 = hashlib.sha256()
+
+    with open(file_path, "rb") as file:
+        for block in iter(lambda: file.read(8192), b""):
+            sha256.update(block)
+
+    return sha256.hexdigest()
+
+
 def generate_embeddings(texts):
     """Generate document embeddings in batches."""
 
@@ -40,8 +53,28 @@ def generate_embeddings(texts):
     return [item.values for item in response.embeddings]
 
 
+def get_existing_document_hash(document_id):
+    """Find the previously stored hash for a document."""
+
+    with psycopg.connect(DATABASE_URL) as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT metadata ->> 'file_hash'
+                FROM rag_documents
+                WHERE metadata ->> 'document_id' = %s
+                LIMIT 1
+                """,
+                (document_id,)
+            )
+
+            row = cur.fetchone()
+
+    return row[0] if row else None
+
+
 def ingest_document(file_path, document_id):
-    """Extract, chunk, embed and store a document."""
+    """Extract, chunk, embed and store a document safely."""
 
     path = Path(file_path)
 
@@ -50,15 +83,30 @@ def ingest_document(file_path, document_id):
 
     print(f"\nProcessing: {path.name}")
 
-    # 1. Extract text
+    # 1. Calculate document hash
+    file_hash = calculate_file_hash(path)
+
+    # 2. Check whether the document already exists
+    existing_hash = get_existing_document_hash(document_id)
+
+    if existing_hash == file_hash:
+        print("Document is unchanged. Skipping ingestion.")
+        return 0
+
+    if existing_hash:
+        print("Document has changed. Updating existing chunks.")
+    else:
+        print("New document detected.")
+
+    # 3. Extract text
     pages = extract_text(str(path))
     print("Pages extracted:", len(pages))
 
     if not pages:
-        print("No extractable text found.")
+        print("No extractable text found. Existing data was not changed.")
         return 0
 
-    # 2. Chunk the extracted pages
+    # 4. Create chunks with metadata
     chunks = chunk_pages(
         pages,
         document_id=document_id,
@@ -70,10 +118,10 @@ def ingest_document(file_path, document_id):
     print("Chunks created:", len(chunks))
 
     if not chunks:
-        print("No chunks created.")
+        print("No chunks created. Existing data was not changed.")
         return 0
 
-    # 3. Generate embeddings in batches
+    # 5. Generate embeddings
     batch_size = 50
     records = []
 
@@ -95,7 +143,8 @@ def ingest_document(file_path, document_id):
                 "document_id": chunk["document_id"],
                 "source": chunk["source"],
                 "page": chunk["page"],
-                "chunk_id": chunk["chunk_id"]
+                "chunk_id": chunk["chunk_id"],
+                "file_hash": file_hash
             }
 
             records.append((
@@ -109,9 +158,18 @@ def ingest_document(file_path, document_id):
             f"/{len(chunks)} chunks"
         )
 
-    # 4. Store everything in PostgreSQL
+    # 6. Replace old chunks and insert new chunks atomically
     with psycopg.connect(DATABASE_URL) as conn:
         with conn.cursor() as cur:
+
+            cur.execute(
+                """
+                DELETE FROM rag_documents
+                WHERE metadata ->> 'document_id' = %s
+                """,
+                (document_id,)
+            )
+
             cur.executemany(
                 """
                 INSERT INTO rag_documents
@@ -121,14 +179,14 @@ def ingest_document(file_path, document_id):
                 records
             )
 
-    print("Successfully stored chunks in PostgreSQL!")
-    print("Total chunks stored:", len(records))
+    print("Document successfully ingested!")
+    print("Chunks stored:", len(records))
 
     return len(records)
 
 
 if __name__ == "__main__":
-    document_path = Path(__file__).parent / "sample.pdf"
+    document_path = Path(__file__).parent / "sample.txt"
 
     ingest_document(
         file_path=document_path,
