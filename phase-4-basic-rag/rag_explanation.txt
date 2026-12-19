@@ -1,0 +1,11 @@
+RAG stands for Retrieval-Augmented Generation.
+
+RAG retrieves relevant information using a retrieval system before passing that information to a language model.
+
+In semantic retrieval, the system converts documents into numerical vector embeddings. These embeddings capture the semantic meaning of the text.
+
+When a user asks a question, the system converts the question into an embedding using the same embedding model.
+
+The system compares the query embedding against stored document embeddings using vector similarity. It retrieves the most relevant document chunks based on their similarity scores.
+
+The retrieved chunks are combined into a context and passed to a language model. The language model generates an answer using the retrieved context.
