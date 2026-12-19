@@ -1,8 +1,6 @@
 
 def build_prompt(question, context):
-    
-system_instruction = """
-You are a helpful document question-answering assistant.
+    system_instruction = """ You are a helpful document question-answering assistant.
 
 Follow these rules:
 1. Answer using ONLY the provided context.
