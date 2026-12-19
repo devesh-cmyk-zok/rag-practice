@@ -11,19 +11,19 @@ sys.path.insert(0, str(PHASE_2_PATH))
 from retrieval import retrieve_documents
 
 
-def build_context(retrieved_documents):
-    """Combine retrieved chunks into a context string."""
 
+def build_context(retrieved_documents):
     context_parts = []
 
-    for document in retrieved_documents:
-        metadata = document["metadata"]
+    for index, document in enumerate(retrieved_documents, start=1):
+        metadata = document["metadata"] or {}
 
         source = metadata.get("source", "Unknown")
         page = metadata.get("page", "Unknown")
 
         context_parts.append(
             f"""
+[CHUNK {index}]
 Source: {source}
 Page: {page}
 
